@@ -31,16 +31,23 @@ const nextConfig: NextConfig = {
   },
 
   async headers() {
+    // Nothing on the site loads images, scripts or data from other origins
+    // (Vercel Analytics is served from this origin), so production allows only
+    // 'self'. That also means injected markup couldn't send data anywhere.
+    // 'unsafe-inline' scripts stay: Next.js inlines its bootstrap scripts, and
+    // nonces would force every page to render per request.
     const csp = [
       "default-src 'self'",
-      "img-src 'self' data: https:",
+      `img-src 'self' data:${isDev ? " blob: https:" : ""}`,
       `script-src 'self' ${isDev ? "'unsafe-inline' 'unsafe-eval'" : "'unsafe-inline'"}`,
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "connect-src 'self' https:",
+      `connect-src 'self'${isDev ? " https: ws:" : ""}`,
+      "object-src 'none'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self' https://brandongottschling.com https://www.brandongottschling.com",
+      ...(isDev ? [] : ["upgrade-insecure-requests"]),
       // If you later register a service worker, you can add: "worker-src 'self'"
     ].join("; ");
 
@@ -54,6 +61,9 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          // frame-ancestors covers current browsers; this covers older ones.
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         ],
       },
       // Hard noindex for APIs

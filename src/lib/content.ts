@@ -169,7 +169,10 @@ export async function getBySlug(
   const base = await firstExistingDir();
   if (!base) return null;
 
-  const candidates = [path.join(base, `${slug}.mdx`), path.join(base, `${slug}.md`)];
+  // Never read outside the content folder, whatever the slug says ("../", absolute paths).
+  const root = path.resolve(base);
+  const candidates = [path.resolve(root, `${slug}.mdx`), path.resolve(root, `${slug}.md`)];
+  if (candidates.some((file) => !file.startsWith(root + path.sep))) return null;
   for (const file of candidates) {
     try {
       const raw = await fs.readFile(file, "utf8");

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getAllContent, filterVisible } from "@/lib/content";
 import { BLOG_BUCKETS, BLOG_CATEGORY_INFO, inferFromTags, type PrimaryCategory } from "@/lib/buckets";
-import { collectionPageJsonLd } from "@/lib/jsonld";
+import { collectionPageJsonLd, jsonLdHtml } from "@/lib/jsonld";
 import CenteredFilterShell from "@/components/layouts/CenteredFilterShell";
 import SidebarCategoryGrid, { type GridOption } from "@/components/SidebarCategoryGrid";
 import MobileFilterSheet from "@/components/MobileFilterSheet";
@@ -16,13 +16,13 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Blog",
     description: "Posts on technology, faith, life, and work by Brandon Gottschling.",
-    images: ["/api/og?title=Blog"],
+    images: ["/og/blog"],
   },
   twitter: {
     card: "summary_large_image",
     title: "Blog",
     description: "Posts on technology, faith, life, and work by Brandon Gottschling.",
-    images: ["/api/og?title=Blog"],
+    images: ["/og/blog"],
   },
 };
 
@@ -108,7 +108,7 @@ export default async function BlogPage({
       <script
         type="application/ld+json"
         suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }}
       />
       <CenteredFilterShell
         sidebar={

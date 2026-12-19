@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { jsonLdHtml } from "@/lib/jsonld";
 import Link from "next/link";
 
 export const metadata: Metadata = {
@@ -9,13 +10,13 @@ export const metadata: Metadata = {
   openGraph: {
     title: "About Brandon Gottschling",
     description: "Proposal development, incident management, and software engineering. A working record of projects, ideas, and values.",
-    images: ["/api/og?title=About%20Brandon%20Gottschling"],
+    images: ["/og/about"],
   },
   twitter: {
     card: "summary_large_image",
     title: "About Brandon Gottschling",
     description: "Proposal development, incident management, and software engineering.",
-    images: ["/api/og?title=About%20Brandon%20Gottschling"],
+    images: ["/og/about"],
   },
   robots: { index: true, follow: true },
   alternates: { canonical: "/about" },
@@ -40,7 +41,7 @@ export default function AboutPage() {
     <main className="mx-auto max-w-3xl px-4 py-10 md:py-14">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }}
       />
       <header className="mb-8">
         <h1 className="text-3xl/tight font-semibold tracking-tight">About this site</h1>

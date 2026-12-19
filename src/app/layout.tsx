@@ -6,6 +6,7 @@ import MobileNavClient from "@/components/MobileNavClient";
 import NavSearch from "@/components/NavSearch";
 import BackgroundNetworkStable from "@/components/BackgroundNetworkStable";
 import ThemeSync from "@/components/ThemeSync";
+import { jsonLdHtml } from "@/lib/jsonld";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://brandongottschling.com"),
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
       "Projects, research, and writing on technology, life, faith, and work. Built in the open, documented as it happens.",
     url: "https://brandongottschling.com",
     siteName: "brandongottschling.com",
-    images: ["/api/og?title=Brandon%20Gottschling"],
+    images: ["/og/home"],
     type: "website",
   },
   twitter: {
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
     title: "Brandon Gottschling: Projects, Research, Writing",
     description:
       "Projects, research, and writing on technology, life, faith, and work.",
-    images: ["/api/og?title=Brandon%20Gottschling"],
+    images: ["/og/home"],
   },
   keywords: ["Gottschling", "Brandon Gottschling", "projects", "research", "writing", "technology", "software engineering"],
   robots: { index: true, follow: true },
@@ -86,31 +87,35 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {/* Header / Nav (ABOVE scrim) */}
           <header className="sticky top-0 z-50 border-b border-border bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/70">
             {/* Person */}
-            <script type="application/ld+json" suppressHydrationWarning>
-              {JSON.stringify({
-                "@context": "https://schema.org",
-                "@type": "Person",
-                name: "Brandon Gottschling",
-                givenName: "Brandon",
-                familyName: "Gottschling",
-                url: "https://brandongottschling.com",
-                jobTitle: "Proposal Development",
-                description: "Proposal and product development grounded in incident leadership. Technology, faith, and work, written down as it happens.",
-                knowsAbout: ["proposal development", "incident management", "pharmacy automation", "software engineering", "AI", "Next.js"],
-                sameAs: [
-                  "https://github.com/bgottschling",
-                  "https://www.linkedin.com/in/bgottschling/",
-                  "https://twitter.com/brandon_afk",
-                ],
-              })}
-            </script>
+            <script
+              type="application/ld+json"
+              suppressHydrationWarning
+              dangerouslySetInnerHTML={{
+                __html: jsonLdHtml({
+                  "@context": "https://schema.org",
+                  "@type": "Person",
+                  name: "Brandon Gottschling",
+                  givenName: "Brandon",
+                  familyName: "Gottschling",
+                  url: "https://brandongottschling.com",
+                  jobTitle: "Proposal Development",
+                  description: "Proposal and product development grounded in incident leadership. Technology, faith, and work, written down as it happens.",
+                  knowsAbout: ["proposal development", "incident management", "pharmacy automation", "software engineering", "AI", "Next.js"],
+                  sameAs: [
+                    "https://github.com/bgottschling",
+                    "https://www.linkedin.com/in/bgottschling/",
+                    "https://twitter.com/brandon_afk",
+                  ],
+                }),
+              }}
+            />
 
             {/* Site */}
             <script
               type="application/ld+json"
               suppressHydrationWarning
               dangerouslySetInnerHTML={{
-                __html: JSON.stringify({
+                __html: jsonLdHtml({
                   "@context": "https://schema.org",
                   "@type": "WebSite",
                   name: "brandongottschling.com",
