@@ -12,14 +12,28 @@ const Schema = z.object({
   email: z.string().email(),
   message: z.string().min(20).max(2000),
   website: z.string().optional(),      // honeypot
-  startedAt: z.number().int().optional(), // dwell-time guard
+  token: z.string().optional(),        // server-signed when the form loads
 });
 
 export default function ContactPage() {
   const [busy, setBusy] = React.useState(false);
   const [ok, setOk] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
-  const startedAt = React.useMemo(() => Date.now(), []);
+  const [token, setToken] = React.useState<string | null>(null);
+
+  // The server signs the time the form loaded, so a script can't just claim it waited.
+  React.useEffect(() => {
+    let alive = true;
+    fetch("/api/contact", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { token?: string | null } | null) => {
+        if (alive) setToken(d?.token ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
 async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
       e.preventDefault();
@@ -35,7 +49,7 @@ async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
         email: String(fd.get("email") || ""),
         message: String(fd.get("message") || ""),
         website: String(fd.get("website") || ""), // honeypot
-        startedAt, // from useMemo(Date.now())
+        token: token ?? undefined,
       };
 
       const parsed = Schema.safeParse(payload);
@@ -65,7 +79,7 @@ async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
           if (res.status === 429) {
             throw new Error(data.error || "Please wait a moment before sending.");
           }
-          if (res.status === 400 && (data.error || "").toLowerCase().includes("origin")) {
+          if (res.status === 403 && (data.error || "").toLowerCase().includes("origin")) {
             throw new Error(
               "Bad origin: please submit from the site’s contact page (don’t post the API URL directly)."
             );
@@ -100,7 +114,6 @@ async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
       <form onSubmit={onSubmit} className="mt-6 space-y-4">
         {/* Honeypot */}
         <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" />
-        <input type="hidden" name="startedAt" value={String(startedAt)} />
 
         <div>
           <label className="block text-sm font-medium">Name</label>

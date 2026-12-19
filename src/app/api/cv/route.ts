@@ -17,6 +17,7 @@ import {
   type Experience, type Highlight, type SkillGroup,
 } from "@/data/cv";
 import type { NetworkSnapshot } from "@/lib/network-snapshot";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 /* ------------------------------------------------------------------ */
 /*  Page geometry (US Letter, points)                                  */
@@ -634,12 +635,13 @@ function parseSnapshot(raw: unknown): NetworkSnapshot | null {
   return { width: o.width, height: o.height, nodes, links, triangles };
 }
 
-function pdfResponse(bytes: Uint8Array) {
+function pdfResponse(bytes: Uint8Array, extraHeaders: Record<string, string> = {}) {
   return new NextResponse(Buffer.from(bytes), {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": 'attachment; filename="Brandon-Gottschling-CV.pdf"',
       "Cache-Control": "no-store",
+      ...extraHeaders,
     },
   });
 }
@@ -648,17 +650,39 @@ function errorResponse(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
-/** Direct link / fallback: the CV without the network band. */
-export async function GET() {
+// Rendering a PDF is the most expensive thing the site does on request.
+const RENDERS_PER_IP = { limit: 10, windowSeconds: 10 * 60 };
+
+async function overRenderLimit(req: Request) {
+  return !(await rateLimit(`cv:render:${clientIp(req)}`, RENDERS_PER_IP.limit, RENDERS_PER_IP.windowSeconds));
+}
+
+/**
+ * Direct link / fallback: the CV without the network band. It's the same file
+ * for everyone, so Vercel's CDN keeps it for a day (each deploy starts fresh).
+ * next.config sets Cache-Control: no-store on every /api route, which browsers
+ * still get; Vercel-CDN-Cache-Control only steers Vercel's own cache.
+ */
+export async function GET(req: Request) {
+  if (await overRenderLimit(req)) {
+    return errorResponse("Too many downloads. Try again in a few minutes.", 429);
+  }
   try {
-    return pdfResponse(await renderBestFit({ snapshot: null, hue: 38 }));
+    return pdfResponse(await renderBestFit({ snapshot: null, hue: 38 }), {
+      "Vercel-CDN-Cache-Control": "max-age=86400, stale-while-revalidate=604800",
+    });
   } catch (e) {
-    return errorResponse(e instanceof Error ? e.message : "PDF render failed", 500);
+    console.error("cv: render failed", e);
+    return errorResponse("PDF render failed", 500);
   }
 }
 
 /** The page posts the live network geometry and the current accent hue. */
 export async function POST(req: Request) {
+  if (await overRenderLimit(req)) {
+    return errorResponse("Too many downloads. Try again in a few minutes.", 429);
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -672,6 +696,7 @@ export async function POST(req: Request) {
   try {
     return pdfResponse(await renderBestFit({ snapshot, hue }));
   } catch (e) {
-    return errorResponse(e instanceof Error ? e.message : "PDF render failed", 500);
+    console.error("cv: render failed", e);
+    return errorResponse("PDF render failed", 500);
   }
 }

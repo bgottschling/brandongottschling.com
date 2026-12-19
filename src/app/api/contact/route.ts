@@ -1,16 +1,26 @@
 export const runtime = "nodejs";
+// The GET below hands out a fresh token per visit, so it must never be cached at build time.
+export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Resend } from "resend";
+import { signToken, signingConfigured, verifyToken } from "@/lib/signed-token";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 const Body = z.object({
-  name: z.string().min(2, "Name is too short").max(80),
-  email: z.string().email("Please enter a valid email"),
-  message: z.string().min(20, "Message must be at least 20 characters").max(2000),
-  website: z.string().optional(),        // honeypot
-  startedAt: z.number().int().optional() // dwell-time guard
+  name: z.string().trim().min(2, "Name is too short").max(80),
+  email: z.string().trim().email("Please enter a valid email").max(200),
+  message: z.string().trim().min(20, "Message must be at least 20 characters").max(2000),
+  website: z.string().max(200).optional(), // honeypot: people never fill it in
+  token: z.string().max(1024).optional(),  // from GET /api/contact when the form loads
 });
+
+const MAX_BODY_BYTES = 16 * 1024;
+const MIN_FILL_MS = 2000;                 // sent faster than this after loading = a script
+const TOKEN_TTL_SECONDS = 2 * 60 * 60;    // a form left open longer than this needs a refresh
+const PER_IP = { limit: 5, windowSeconds: 60 * 60 };
+const ALL = { limit: 50, windowSeconds: 24 * 60 * 60 };
 
 const resendKey = process.env.RESEND_API_KEY;
 const TO = process.env.CONTACT_TO;
@@ -28,19 +38,16 @@ function normalizeOrigin(o: string) {
   return `${u.protocol}//${host}${port}`;
 }
 
-function allowedOrigin(req: Request) {
-  // Build an allowlist: request’s own origin, NEXT_PUBLIC_SITE_ORIGIN, any ALLOWED_ORIGINS, and their www/apex variants.
-  const self = new URL(req.url).origin;
-  const candidates = new Set<string>([self]);
+/** The request's own origin, NEXT_PUBLIC_SITE_ORIGIN, any ALLOWED_ORIGINS, and their www/apex twins. */
+function allowedOrigins(req: Request): Set<string> {
+  const candidates = new Set<string>([new URL(req.url).origin]);
   if (ORIGIN_ENV) candidates.add(ORIGIN_ENV);
   for (const x of EXTRA) candidates.add(x);
 
-  // Normalize and add www/apex mirrors
   const expanded = new Set<string>();
   for (const c of candidates) {
     try {
-      const n = normalizeOrigin(c);
-      expanded.add(n);
+      expanded.add(normalizeOrigin(c));
       const u = new URL(c);
       const host = u.hostname;
       if (host.startsWith("www.")) {
@@ -50,15 +57,17 @@ function allowedOrigin(req: Request) {
       }
     } catch {}
   }
+  return expanded;
+}
 
-  // Check referrer or origin header
-  const ref = (req.headers.get("referer") || req.headers.get("origin") || "").trim();
-  if (!ref) return true; // don’t block when header missing (some browsers)
+/** Browsers send Origin with every POST, so a request without one didn't come from the form. */
+function originAllowed(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
   try {
-    const n = normalizeOrigin(new URL(ref).origin);
-    return expanded.has(n);
+    return allowedOrigins(req).has(normalizeOrigin(origin));
   } catch {
-    return true; // can’t parse → don’t hard fail
+    return false;
   }
 }
 
@@ -66,8 +75,26 @@ function escapeHtml(s: string) {
   return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
 
+/** The name goes into the subject line: no line breaks or control characters. */
+function oneLine(s: string) {
+  return s.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** The form asks for a token when it loads. Sending needs one that's at least a couple of seconds old. */
+export async function GET() {
+  const token = await signToken("contact", TOKEN_TTL_SECONDS);
+  return NextResponse.json({ token }, { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function POST(req: Request) {
   try {
+    if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: "That message is too long." }, { status: 413 });
+    }
+    if (!originAllowed(req)) {
+      return NextResponse.json({ error: "Bad origin" }, { status: 403 });
+    }
+
     const json = await req.json().catch(() => ({}));
     const parsed = Body.safeParse(json);
     if (!parsed.success) {
@@ -75,26 +102,34 @@ export async function POST(req: Request) {
       const issue = parsed.error.issues[0];
       return NextResponse.json({ error: issue?.message || "Invalid payload" }, { status: 400 });
     }
-    const { name, email, message, website, startedAt } = parsed.data;
+    const { email, message, website, token } = parsed.data;
+    const name = oneLine(parsed.data.name);
 
-    // Honeypot
+    // Honeypot: pretend it worked.
     if (website && website.trim().length > 0) {
       return NextResponse.json({ ok: true }, { status: 200 });
     }
 
-    // Dwell-time (2s)
-    const MIN_MS = 2000;
-    if (!startedAt || Date.now() - startedAt < MIN_MS) {
-      return NextResponse.json({ error: "Please wait a moment before sending." }, { status: 429 });
+    if (signingConfigured()) {
+      const issued = await verifyToken(token, "contact");
+      if (!issued) {
+        return NextResponse.json({ error: "This form expired. Refresh the page and try again." }, { status: 400 });
+      }
+      if (Date.now() - issued.iat < MIN_FILL_MS) {
+        return NextResponse.json({ error: "Please wait a moment before sending." }, { status: 429 });
+      }
     }
 
-    // Origin check (normalized, preview-friendly)
-    if (!allowedOrigin(req)) {
-      return NextResponse.json({ error: "Bad origin" }, { status: 400 });
+    const underLimit =
+      (await rateLimit(`contact:ip:${clientIp(req)}`, PER_IP.limit, PER_IP.windowSeconds)) &&
+      (await rateLimit("contact:all", ALL.limit, ALL.windowSeconds));
+    if (!underLimit) {
+      return NextResponse.json({ error: "Too many messages right now. Please try again later." }, { status: 429 });
     }
 
     if (!TO) {
-      return NextResponse.json({ error: "CONTACT_TO not configured" }, { status: 500 });
+      console.error("contact: CONTACT_TO is not set");
+      return NextResponse.json({ error: "Server error" }, { status: 500 });
     }
 
     const text = `New contact from ${name} <${email}>\n\n${message}\n`;
