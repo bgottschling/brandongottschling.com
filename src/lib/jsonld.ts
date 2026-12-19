@@ -70,3 +70,11 @@ export function creativeWorkJsonLd(meta: BasicMeta, url: string) {
     inLanguage: "en",
   };
 }
+
+/**
+ * JSON-LD for a <script> tag. Escaping "<" keeps a title or summary containing
+ * "</script>" from closing the tag early and turning content into markup.
+ */
+export function jsonLdHtml(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}

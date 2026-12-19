@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getAllContent, filterVisible } from "@/lib/content";
 import { RESEARCH_AREAS, RESEARCH_AREA_INFO, inferAreaFromTags, type ResearchArea } from "@/lib/research-facets";
-import { collectionPageJsonLd } from "@/lib/jsonld";
+import { collectionPageJsonLd, jsonLdHtml } from "@/lib/jsonld";
 import CenteredFilterShell from "@/components/layouts/CenteredFilterShell";
 import SidebarCategoryGrid, { type GridOption } from "@/components/SidebarCategoryGrid";
 import MobileFilterSheet from "@/components/MobileFilterSheet";
@@ -16,13 +16,13 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Research",
     description: "Research briefings and analysis on economics, technology, and policy by Brandon Gottschling.",
-    images: ["/api/og?title=Research"],
+    images: ["/og/research"],
   },
   twitter: {
     card: "summary_large_image",
     title: "Research",
     description: "Research briefings and analysis on economics, technology, and policy by Brandon Gottschling.",
-    images: ["/api/og?title=Research"],
+    images: ["/og/research"],
   },
 };
 
@@ -104,7 +104,7 @@ export default async function ResearchPage({
       <script
         type="application/ld+json"
         suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }}
       />
       <CenteredFilterShell
         sidebar={<SidebarCategoryGrid title="Research Areas" options={options} param="area" />}

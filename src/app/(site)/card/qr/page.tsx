@@ -1,7 +1,8 @@
-import { signCardToken } from "@/lib/cardToken";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { CARD_SESSION_COOKIE, signCardToken, verifyCardSession } from "@/lib/cardToken";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 export const metadata = { robots: { index: false, follow: false } };
 
 function origin() {
@@ -11,8 +12,20 @@ function origin() {
 }
 
 export default async function QRPage() {
-  const ttl = Number(process.env.CARD_TOKEN_TTL_SECONDS || 60);
+  // Middleware checks this too. Checking here means the page never relies on middleware alone.
+  if (!(await verifyCardSession((await cookies()).get(CARD_SESSION_COOKIE)?.value))) {
+    redirect(`/card/access?next=${encodeURIComponent("/card/qr")}`);
+  }
+
+  const ttl = Number(process.env.CARD_TOKEN_TTL_SECONDS) || 60;
   const t = await signCardToken(ttl);
+  if (!t) {
+    return (
+      <main className="mx-auto max-w-sm p-6">
+        <p className="text-sm text-neutral-500">The card isn’t available right now.</p>
+      </main>
+    );
+  }
   const target = `${origin()}/api/vcard?t=${encodeURIComponent(t)}`;
 
   const QR = await import("qrcode");

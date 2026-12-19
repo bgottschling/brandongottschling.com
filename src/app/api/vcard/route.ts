@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { verifyCardToken } from "@/lib/cardToken";
 import { redis } from "@/lib/redis";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+
+export const runtime = "nodejs";
 
 function secondsUntil(msEpoch: number) {
   return Math.max(1, Math.floor((msEpoch - Date.now()) / 1000));
@@ -8,19 +11,12 @@ function secondsUntil(msEpoch: number) {
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const t = url.searchParams.get("t") || "";
-  const payload = await verifyCardToken(t);
+  const payload = await verifyCardToken(url.searchParams.get("t"));
   if (!payload) return new NextResponse("Unauthorized", { status: 401 });
 
-  // Rate limit per IP (best-effort)
-  const ip =
-    (req.headers.get("x-forwarded-for") || "").split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") || "unknown";
-  if (redis) {
-    const key = `card:rl:${ip}`;
-    const count = await redis.incr(key);
-    if (count === 1) await redis.expire(key, 60); // 1-minute window
-    if (count > 6) return new NextResponse("Too many requests", { status: 429 });
+  // Rate limit per IP: 6 downloads a minute
+  if (!(await rateLimit(`card:rl:${clientIp(req)}`, 6, 60))) {
+    return new NextResponse("Too many requests", { status: 429 });
   }
 
   // Single use via jti
@@ -31,7 +27,6 @@ export async function GET(req: Request) {
     if (ok !== "OK") return new NextResponse("Link expired or already used", { status: 410 });
   }
 
-  // Build vCard (your existing implementation)
   const origin = process.env.NEXT_PUBLIC_SITE_ORIGIN || `${url.protocol}//${url.host}`;
 
   let photoLine = "";
@@ -44,6 +39,9 @@ export async function GET(req: Request) {
     }
   } catch {}
 
+  // The number lives in an environment variable, not in this public repo.
+  const phone = process.env.CARD_PHONE?.replace(/[\r\n]/g, "").trim();
+
   const lines = [
     "BEGIN:VCARD",
     "VERSION:3.0",
@@ -51,7 +49,7 @@ export async function GET(req: Request) {
     "FN:Brandon Gottschling",
     "ORG:LIT",
     "TITLE:Technical Marketing & Builder",
-    "TEL;TYPE=CELL:+1-770-480-7979",
+    phone ? `TEL;TYPE=CELL:${phone}` : "",
     "EMAIL;TYPE=INTERNET:hello@brandongottschling.com",
     "URL:https://brandongottschling.com",
     "ADR;TYPE=WORK:;;Georgia, USA;;;;",
